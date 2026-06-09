@@ -1,31 +1,23 @@
 # The π Spigot
 
-An art piece by **Mark Pernotto**.
-
-It computes the digits of π — `3.141592653…` — and paints them onto a canvas
-one digit per second, forever, as a dense, glowing field. The newest digit
-burns amber at the leading edge; older digits cool to slate as they settle into
-the grid. It's a small meditation on how *endless* π is, and on how a few lines
-of math can spin out an infinite, never-repeating number with no end in sight.
+This file computes the digits of π: `3.141592653...` and paints them onto a canvas one digit per second, forever. It's a small comment on how *endless* π is, and on how a few lines of math can spin out an infinite, never-repeating number with no end in sight.
 
 ## Run it
 
-Open [`the-pi-spigot.html`](the-pi-spigot.html) in any web browser. Double-click
-it — that's the whole install. No build step, no server, no network, no
-dependencies of any kind: it runs fully offline and uses the monospace font your
-operating system already ships.
-
-Because it's a single self-contained file, you can email it, drop it on a USB
-stick, or host it anywhere static. To put it on the web for free, turn on
-**GitHub Pages** in the repo settings — you'll get a live link with zero config.
+Open [`the-pi-spigot.html`](the-pi-spigot.html) in any web browser. There are no external dependencies. You should be able to view this using **GitHub Pages**.
 
 ## Use it
 
 - **Watch.** Digits stream in at one per second. The count of digits so far is
   also, conveniently, the number of seconds the page has been running.
 - **Copy.** Move your mouse to the **bottom of the screen** and a Copy button
-  fades in — it also shows the running digit count. Click it (or press **C**) to
-  copy everything generated so far, starting with `3.`, to your clipboard.
+  fades in — it also shows the running digit count. Click it to copy everything
+  generated so far, starting with `3.`, to your clipboard.
+- **Tell time (optional).** Set `FILL_MINUTES` (see *Tweak it*) and it becomes a
+  clock: the digits are sized so the screen fills up in exactly that long. Glance
+  at it and the *fill level* tells you roughly how far through the timer you are;
+  when it's full, time's up and the digits keep flowing past. Resizing the window
+  is safe — the digits re-size to keep the clock accurate.
 
 ## How it works
 
@@ -39,19 +31,29 @@ stick, or host it anywhere static. To put it on the web for free, turn on
   pixels, so it can show a huge, dense field cheaply. Only the digits that fit on
   screen are drawn; older ones scroll off the top (but stay available to Copy, up
   to a ~2 million digit buffer).
+- **The clock survives resizing.** On every layout the font size is re-solved
+  against the same target (`FILL_MINUTES × 60` digits), so the screen always
+  holds about a timer's worth no matter its dimensions. Since the digit count
+  doesn't change when you resize, the *fill level* keeps meaning the same elapsed
+  time — the clock stays accurate, the digits just change size to fit.
 
 ## Tweak it
 
 Everything is in the one HTML file. The knobs worth knowing:
 
-- **Digit size** — the line `fs = …` sets the font size in pixels. Smaller = a
-  denser field and more digits before anything scrolls off the top.
-- **Spacing** — `cellW`, `cellH`, `mX`, `mY` control the gaps between digits and
-  the page margins. Smaller numbers pack the digits tighter.
+- **Clock** — `FILL_MINUTES` auto-sizes the digits so the screen fills up in
+  exactly that long (at one digit/second). Longer timer = smaller, denser digits,
+  so the size itself encodes the timescale. Set `FILL_MINUTES` to a small number
+  (like `1`) to watch it fill fast, or to `null` to turn the clock off.
+- **Digit size** — with the clock off (`FILL_MINUTES = null`), `FONT_PX` sets a
+  fixed font size in pixels. Smaller = a denser field and more digits on screen.
+- **Spacing** — the `cellW` / `cellH` multipliers (`gw*1.1`, `fs*1.35`) set the
+  gaps between digits; `MARGIN` sets the page margin. Smaller numbers pack the
+  digits tighter.
 - **Speed** — the loop adds one digit per second (`acc >= 1000`, i.e. 1000 ms).
-
-## Ideas, not yet built
-
-A "π clock": choose a duration, and have the page solve its own font size so it
-fills up *exactly* when your timer runs out — the density of the digits then
-quietly encodes how long the piece has been running.
+  This is also what makes the clock work: one digit = one second.
+- **Direction** — the `DIR` object sets how the field is laid out: `major`
+  (`'row'` for horizontal lines or `'col'` for vertical columns), plus
+  `fromRight` and `fromBottom` to choose which corner the digits start from. The
+  default reads left-to-right, top-down; flip the switches for right-to-left,
+  bottom-up, vertical rain, etc.

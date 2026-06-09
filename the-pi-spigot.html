@@ -75,10 +75,31 @@ const toast=document.getElementById('toast');
 
 const BG='#0E1726', INK='#9AA7C4', HOT=[244,183,64], COOL=[154,167,196];
 const GLOW=18, CAP=2_000_000;            // copy buffer cap (~2 MB of digits)
+const MARGIN=4;                          // page margin, px
+const monoFont=px=>`500 ${px}px ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace`;
 const glowColors=Array.from({length:GLOW},(_,i)=>{
   const f=i/(GLOW-1), c=HOT.map((h,j)=>Math.round(h+(COOL[j]-h)*f));
   return `rgb(${c[0]},${c[1]},${c[2]})`;
 });
+
+// ---- reading direction ----
+// major:      'row' = horizontal lines  |  'col' = vertical columns
+// fromRight:  true = start at the right edge and grow left
+// fromBottom: true = start at the bottom edge and grow up
+// examples: 
+// const DIR={major:'col', fromRight:true,  fromBottom:true }  // start bottom-right, go up
+// const DIR={major:'col', fromRight:false, fromBottom:false}  // vertical columns, like rain
+// const DIR={major:'row', fromRight:true,  fromBottom:false}  // right-to-left
+const DIR={major:'row', fromRight:false, fromBottom:false}; // left-to-right
+
+// ---- the clock ----
+// At 1 digit/sec the digit count IS the elapsed seconds, so a full screen = a timer.
+// Set FILL_MINUTES to a number and the digits auto-size so the page fills up in exactly
+// that long; once full it keeps going and scrolls (time flows on). Set it to null to use
+// the fixed FONT_PX below instead.
+let FILL_MINUTES = null;
+// FILL_MINUTES = 60;     // e.g. 60 -> the page is full one hour after it loads
+const FONT_PX = 8;      // fixed digit size; used only when FILL_MINUTES is null
 
 const gen=piDigits(); gen.next();        // consume the integer "3"
 let all='', fracCount=0;                 // fractional digits only
@@ -86,17 +107,38 @@ let reduce=matchMedia('(prefers-reduced-motion:reduce)').matches;
 
 // ---- grid geometry ----
 let dpr=1, cssW=0, cssH=0, fs=44, cellW=20, cellH=40, mX=24, mY=24, cols=1, rows=1, cap=1;
+
+// how many digits fit on the current screen at a given font size
+function capacityAt(px){
+  ctx.font=monoFont(px);
+  const gw=ctx.measureText('0').width;
+  const c=Math.max(1,Math.floor((cssW-2*MARGIN)/(gw*1.1)));
+  const r=Math.max(1,Math.floor((cssH-2*MARGIN)/(px*1.35)));
+  return c*r;
+}
+// font size whose screen capacity lands closest to `target` digits → it fills ~exactly then
+function solveFontSize(target){
+  let lo=4, hi=200;                       // px bounds (capacity shrinks as size grows)
+  while(lo<hi){
+    const mid=Math.ceil((lo+hi)/2);
+    if(capacityAt(mid)>=target) lo=mid; else hi=mid-1;
+  }
+  // lo holds >= target; lo+1 holds < target. pick whichever capacity is nearer the target.
+  return Math.abs(capacityAt(lo)-target) <= Math.abs(capacityAt(lo+1)-target) ? lo : lo+1;
+}
+
 function layout(){
   dpr=Math.min(window.devicePixelRatio||1,2);
   cssW=window.innerWidth; cssH=window.innerHeight;
   cv.width=cssW*dpr; cv.height=cssH*dpr;
   cv.style.width=cssW+'px'; cv.style.height=cssH+'px';
   ctx.setTransform(dpr,0,0,dpr,0,0);
-  fs=8;                                              // digit size, in px — change this one number
-  ctx.font=`500 ${fs}px ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace`;
+  // clock mode sizes the digits to fill the screen in FILL_MINUTES; +2 leaves room for "3."
+  fs = FILL_MINUTES ? solveFontSize(FILL_MINUTES*60 + 2) : FONT_PX;
+  ctx.font=monoFont(fs);
   ctx.textBaseline='top'; ctx.textAlign='left';
   const gw=ctx.measureText('0').width;
-  cellW=gw*1.1; cellH=fs*1.35; mX=4; mY=4;          // tight grid, small fixed margins
+  cellW=gw*1.1; cellH=fs*1.35; mX=MARGIN; mY=MARGIN;
   cols=Math.max(1,Math.floor((cssW-2*mX)/cellW));
   rows=Math.max(1,Math.floor((cssH-2*mY)/cellH));
   cap=cols*rows;
@@ -106,10 +148,14 @@ function layout(){
 function draw(t){
   ctx.fillStyle=BG; ctx.fillRect(0,0,cssW,cssH);
   const vis=('3.'+all).slice(-cap), len=vis.length;   // always reads "3.1 4 1 5 9 …"
-  ctx.font=`500 ${fs}px ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace`;
+  ctx.font=monoFont(fs);
   for(let i=0;i<len;i++){
     const rec=len-1-i;                    // 0 = newest
-    const x=mX+(i%cols)*cellW, y=mY+((i/cols)|0)*cellH;
+    const c0=DIR.major==='row' ? i%cols : (i/rows)|0;   // natural column/row,
+    const r0=DIR.major==='row' ? (i/cols)|0 : i%rows;   //  then flip per DIR
+    const col=DIR.fromRight ? cols-1-c0 : c0;
+    const row=DIR.fromBottom ? rows-1-r0 : r0;
+    const x=mX+col*cellW, y=mY+row*cellH;
     if(rec===0 && !reduce){
       const p=0.55+0.45*Math.sin(t/520);
       ctx.shadowColor='rgba(244,183,64,'+(0.5+0.35*p)+')';
@@ -162,7 +208,6 @@ async function copyAll(){
   }catch(e){ showToast('Open the file directly to copy'); }
 }
 copyB.onclick=copyAll;
-document.addEventListener('keydown',e=>{ if(e.key==='c'||e.key==='C') copyAll(); });
 
 matchMedia('(prefers-reduced-motion:reduce)').addEventListener('change',e=>reduce=e.matches);
 window.addEventListener('resize',layout);
