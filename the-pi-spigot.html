@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>3.14159… — a pi spigot</title>
+<style>
+  :root{
+    --bg:#0E1726;
+    --ink:#9AA7C4;
+    --dim:#3C4D6E;
+    --hot:#F4B740;
+    --cyan:#6FA8C7;
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body{height:100%;overflow:hidden;background:var(--bg)}
+  body{font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;cursor:default}
+
+  canvas{display:block;position:fixed;inset:0}
+
+  /* hover zone along the bottom edge; reveals the only control */
+  .dock{
+    position:fixed;left:0;right:0;bottom:0;height:5rem;z-index:3;
+    display:flex;align-items:flex-end;justify-content:center;padding-bottom:1.4rem;
+  }
+
+  /* the only control — count lives inside it */
+  .copy{
+    font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-size:.68rem;letter-spacing:.16em;
+    text-transform:uppercase;border:none;border-radius:2px;cursor:pointer;
+    padding:.55rem 1.1rem;color:#0E1726;background:var(--hot);
+    opacity:0;transition:opacity .35s ease;pointer-events:none;
+  }
+  .dock:hover .copy, .copy:focus-visible{opacity:1;pointer-events:auto}
+  .copy:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}
+  .copy .n{font-variant-numeric:tabular-nums;opacity:.7}
+  .copy .n::before{content:'·';margin:0 .55em;opacity:.6}
+
+  .toast{
+    position:fixed;bottom:4.2rem;left:50%;transform:translateX(-50%);z-index:4;
+    font-size:.64rem;letter-spacing:.18em;text-transform:uppercase;color:var(--cyan);
+    background:rgba(11,18,31,.9);border:1px solid #1B2740;border-radius:2px;
+    padding:.4rem .8rem;opacity:0;transition:opacity .35s ease;pointer-events:none;
+  }
+  .toast.show{opacity:1}
+</style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <div class="dock">
+    <button class="copy" id="copy">Copy<span class="n" id="n">0 digits</span></button>
+  </div>
+  <div class="toast" id="toast"></div>
+
+<script>
+// ---- Gibbons' unbounded spigot: 3,1,4,1,5,9,... forever ----
+function* piDigits(){
+  let q=1n,r=0n,t=1n,k=1n,n=3n,l=3n;
+  while(true){
+    if(4n*q + r - t < n*t){
+      yield Number(n);
+      const nq=10n*q, nr=10n*(r-n*t), nn=(10n*(3n*q+r))/t - 10n*n;
+      q=nq; r=nr; n=nn;
+    } else {
+      const nq=q*k, nr=(2n*q+r)*l, nt=t*l, nk=k+1n,
+            nn=(q*(7n*k+2n)+r*l)/(t*l), nl=l+2n;
+      q=nq; r=nr; t=nt; k=nk; n=nn; l=nl;
+    }
+  }
+}
+
+const cv=document.getElementById('c'), ctx=cv.getContext('2d');
+const nEl=document.getElementById('n'), copyB=document.getElementById('copy');
+const toast=document.getElementById('toast');
+
+const BG='#0E1726', INK='#9AA7C4', HOT=[244,183,64], COOL=[154,167,196];
+const GLOW=18, CAP=2_000_000;            // copy buffer cap (~2 MB of digits)
+const glowColors=Array.from({length:GLOW},(_,i)=>{
+  const f=i/(GLOW-1), c=HOT.map((h,j)=>Math.round(h+(COOL[j]-h)*f));
+  return `rgb(${c[0]},${c[1]},${c[2]})`;
+});
+
+const gen=piDigits(); gen.next();        // consume the integer "3"
+let all='', fracCount=0;                 // fractional digits only
+let reduce=matchMedia('(prefers-reduced-motion:reduce)').matches;
+
+// ---- grid geometry ----
+let dpr=1, cssW=0, cssH=0, fs=44, cellW=20, cellH=40, mX=24, mY=24, cols=1, rows=1, cap=1;
+function layout(){
+  dpr=Math.min(window.devicePixelRatio||1,2);
+  cssW=window.innerWidth; cssH=window.innerHeight;
+  cv.width=cssW*dpr; cv.height=cssH*dpr;
+  cv.style.width=cssW+'px'; cv.style.height=cssH+'px';
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  fs=8;                                              // digit size, in px — change this one number
+  ctx.font=`500 ${fs}px ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace`;
+  ctx.textBaseline='top'; ctx.textAlign='left';
+  const gw=ctx.measureText('0').width;
+  cellW=gw*1.1; cellH=fs*1.35; mX=4; mY=4;          // tight grid, small fixed margins
+  cols=Math.max(1,Math.floor((cssW-2*mX)/cellW));
+  rows=Math.max(1,Math.floor((cssH-2*mY)/cellH));
+  cap=cols*rows;
+  draw(performance.now());
+}
+
+function draw(t){
+  ctx.fillStyle=BG; ctx.fillRect(0,0,cssW,cssH);
+  const vis=('3.'+all).slice(-cap), len=vis.length;   // always reads "3.1 4 1 5 9 …"
+  ctx.font=`500 ${fs}px ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace`;
+  for(let i=0;i<len;i++){
+    const rec=len-1-i;                    // 0 = newest
+    const x=mX+(i%cols)*cellW, y=mY+((i/cols)|0)*cellH;
+    if(rec===0 && !reduce){
+      const p=0.55+0.45*Math.sin(t/520);
+      ctx.shadowColor='rgba(244,183,64,'+(0.5+0.35*p)+')';
+      ctx.shadowBlur=fs*(0.7+0.5*p);
+      ctx.fillStyle=glowColors[0];
+    } else if(rec<GLOW){
+      ctx.shadowBlur=rec===0?fs*0.8:0;
+      ctx.shadowColor='rgba(244,183,64,.6)';
+      ctx.fillStyle=glowColors[rec];
+    } else {
+      ctx.shadowBlur=0; ctx.fillStyle=INK;
+    }
+    ctx.fillText(vis[i],x,y);
+  }
+  ctx.shadowBlur=0;
+}
+
+// ---- one digit per second, forever ----
+let last=performance.now(), acc=0, lastPaint=0;
+function frame(now){
+  acc += now-last; last=now;
+  let added=false;
+  if(acc>=1000){
+    const add=Math.floor(acc/1000); acc-=add*1000;   // catch up if the tab slept
+    for(let i=0;i<add;i++){
+      all += gen.next().value;
+      if(all.length>CAP) all=all.slice(-CAP);
+      fracCount++;
+    }
+    nEl.textContent=fracCount.toLocaleString()+' digits';
+    added=true;
+  }
+  // repaint on a new digit, or to keep the newest digit's pulse alive
+  if(added || (!reduce && now-lastPaint>60)){ draw(now); lastPaint=now; }
+  requestAnimationFrame(frame);
+}
+
+// ---- copy: clipboard API, with a fallback that works in sandboxed frames ----
+function showToast(msg){ toast.textContent=msg; toast.classList.add('show');
+  clearTimeout(showToast.t); showToast.t=setTimeout(()=>toast.classList.remove('show'),1800); }
+async function copyAll(){
+  const text='3.'+all;
+  try{ await navigator.clipboard.writeText(text); showToast('Copied '+fracCount.toLocaleString()+' digits'); return; }
+  catch(e){}
+  try{
+    const ta=document.createElement('textarea'); ta.value=text;
+    ta.style.position='fixed'; ta.style.opacity='0'; document.body.appendChild(ta);
+    ta.select(); document.execCommand('copy'); document.body.removeChild(ta);
+    showToast('Copied '+fracCount.toLocaleString()+' digits');
+  }catch(e){ showToast('Open the file directly to copy'); }
+}
+copyB.onclick=copyAll;
+document.addEventListener('keydown',e=>{ if(e.key==='c'||e.key==='C') copyAll(); });
+
+matchMedia('(prefers-reduced-motion:reduce)').addEventListener('change',e=>reduce=e.matches);
+window.addEventListener('resize',layout);
+
+// wait for the font so the grid measures correctly, then run
+(document.fonts?.ready||Promise.resolve()).then(()=>{ layout(); });
+layout();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
