@@ -74,8 +74,9 @@ const nEl=document.getElementById('n'), copyB=document.getElementById('copy');
 const toast=document.getElementById('toast');
 
 const BG='#0E1726', INK='#9AA7C4', HOT=[244,183,64], COOL=[154,167,196];
-const GLOW=18, CAP=2_000_000;            // copy buffer cap (~2 MB of digits)
+const GLOW=18;
 const MARGIN=4;                          // page margin, px
+const CELL_W=1.1, CELL_H=1.35;           // digit spacing: × glyph width, × font size
 const monoFont=px=>`500 ${px}px ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace`;
 const glowColors=Array.from({length:GLOW},(_,i)=>{
   const f=i/(GLOW-1), c=HOT.map((h,j)=>Math.round(h+(COOL[j]-h)*f));
@@ -108,14 +109,16 @@ let reduce=matchMedia('(prefers-reduced-motion:reduce)').matches;
 // ---- grid geometry ----
 let dpr=1, cssW=0, cssH=0, fs=44, cellW=20, cellH=40, mX=24, mY=24, cols=1, rows=1, cap=1;
 
-// how many digits fit on the current screen at a given font size
-function capacityAt(px){
+// the digit grid at a given font size — the one place cell size and spacing are computed
+function gridAt(px){
   ctx.font=monoFont(px);
-  const gw=ctx.measureText('0').width;
-  const c=Math.max(1,Math.floor((cssW-2*MARGIN)/(gw*1.1)));
-  const r=Math.max(1,Math.floor((cssH-2*MARGIN)/(px*1.35)));
-  return c*r;
+  const w=ctx.measureText('0').width*CELL_W, h=px*CELL_H;
+  return { w, h,
+    cols:Math.max(1,Math.floor((cssW-2*MARGIN)/w)),
+    rows:Math.max(1,Math.floor((cssH-2*MARGIN)/h)) };
 }
+// how many digits fit on the current screen at a given font size
+function capacityAt(px){ const g=gridAt(px); return g.cols*g.rows; }
 // font size whose screen capacity lands closest to `target` digits → it fills ~exactly then
 function solveFontSize(target){
   let lo=4, hi=200;                       // px bounds (capacity shrinks as size grows)
@@ -135,12 +138,9 @@ function layout(){
   ctx.setTransform(dpr,0,0,dpr,0,0);
   // clock mode sizes the digits to fill the screen in FILL_MINUTES; +2 leaves room for "3."
   fs = FILL_MINUTES ? solveFontSize(FILL_MINUTES*60 + 2) : FONT_PX;
-  ctx.font=monoFont(fs);
+  ({w:cellW, h:cellH, cols, rows}=gridAt(fs));
   ctx.textBaseline='top'; ctx.textAlign='left';
-  const gw=ctx.measureText('0').width;
-  cellW=gw*1.1; cellH=fs*1.35; mX=MARGIN; mY=MARGIN;
-  cols=Math.max(1,Math.floor((cssW-2*mX)/cellW));
-  rows=Math.max(1,Math.floor((cssH-2*mY)/cellH));
+  mX=MARGIN; mY=MARGIN;
   cap=cols*rows;
   draw(performance.now());
 }
@@ -174,20 +174,20 @@ function draw(t){
 }
 
 // ---- one digit per second, forever ----
-let last=performance.now(), acc=0, lastPaint=0;
+// A hidden tab gets no frames, so on return it owes every missed second. It pays them
+// back a few ms of math per frame — the page stays responsive and fast-forwards to now.
+const BUDGET=8;                          // ms of digit math per frame while catching up
+let last=performance.now(), acc=0, owed=0, lastPaint=0;
 function frame(now){
   acc += now-last; last=now;
+  if(acc>=1000){ const add=Math.floor(acc/1000); acc-=add*1000; owed+=add; }
   let added=false;
-  if(acc>=1000){
-    const add=Math.floor(acc/1000); acc-=add*1000;   // catch up if the tab slept
-    for(let i=0;i<add;i++){
-      all += gen.next().value;
-      if(all.length>CAP) all=all.slice(-CAP);
-      fracCount++;
-    }
-    nEl.textContent=fracCount.toLocaleString()+' digits';
-    added=true;
+  const stop=performance.now()+BUDGET;
+  while(owed>0){
+    all += gen.next().value; fracCount++; owed--; added=true;
+    if(performance.now()>stop) break;
   }
+  if(added) nEl.textContent=fracCount.toLocaleString()+' digits';
   // repaint on a new digit, or to keep the newest digit's pulse alive
   if(added || (!reduce && now-lastPaint>60)){ draw(now); lastPaint=now; }
   requestAnimationFrame(frame);

@@ -4,7 +4,7 @@ This file computes the digits of π: `3.141592653...` and paints them onto a can
 
 ## Run it
 
-Open [`the-pi-spigot.html`](the-pi-spigot.html) in any web browser. There are no external dependencies. You should be able to view this using **GitHub Pages**.
+See it live at **https://markpernotto.github.io/the-pi-spigot/**, or open [`index.html`](index.html) in any web browser. There are no external dependencies, so it runs offline too.
 
 ## Use it
 
@@ -29,8 +29,12 @@ Open [`the-pi-spigot.html`](the-pi-spigot.html) in any web browser. There are no
 - **It draws on a `<canvas>`, not the page.** Painting thousands of digits as
   real HTML elements would grind any browser to a halt. The canvas just paints
   pixels, so it can show a huge, dense field cheaply. Only the digits that fit on
-  screen are drawn; older ones scroll off the top (but stay available to Copy, up
-  to a ~2 million digit buffer).
+  screen are drawn; older ones scroll off the top, but every digit stays
+  available to Copy.
+- **It catches up without freezing.** Browsers pause hidden tabs, so when you
+  come back the page owes you every second you were away. It computes those
+  digits a few milliseconds at a time, between frames, so the page stays
+  responsive while it fast-forwards to the present.
 - **The clock survives resizing.** On every layout the font size is re-solved
   against the same target (`FILL_MINUTES × 60` digits), so the screen always
   holds about a timer's worth no matter its dimensions. Since the digit count
@@ -47,9 +51,9 @@ Everything is in the one HTML file. The knobs worth knowing:
   (like `1`) to watch it fill fast, or to `null` to turn the clock off.
 - **Digit size** — with the clock off (`FILL_MINUTES = null`), `FONT_PX` sets a
   fixed font size in pixels. Smaller = a denser field and more digits on screen.
-- **Spacing** — the `cellW` / `cellH` multipliers (`gw*1.1`, `fs*1.35`) set the
-  gaps between digits; `MARGIN` sets the page margin. Smaller numbers pack the
-  digits tighter.
+- **Spacing** — `CELL_W` / `CELL_H` set the gaps between digits (as multiples
+  of the glyph width and font size); `MARGIN` sets the page margin. Smaller
+  numbers pack the digits tighter. The clock accounts for these automatically.
 - **Speed** — the loop adds one digit per second (`acc >= 1000`, i.e. 1000 ms).
   This is also what makes the clock work: one digit = one second.
 - **Direction** — the `DIR` object sets how the field is laid out: `major`
@@ -57,3 +61,22 @@ Everything is in the one HTML file. The knobs worth knowing:
   `fromRight` and `fromBottom` to choose which corner the digits start from. The
   default reads left-to-right, top-down; flip the switches for right-to-left,
   bottom-up, vertical rain, etc.
+
+## Test it
+
+The page has no dependencies, but there are browser tests in [`tests/`](tests/)
+using [Playwright](https://playwright.dev). They fast-forward a fake clock, so
+hours of π take milliseconds to check:
+
+```sh
+cd tests
+npm install
+npx playwright install chromium
+npm test
+```
+
+They check that the digits are exactly π (and that Copy copies them), that one
+arrives per second, that a sleeping tab catches up without freezing, that the
+clock fills the screen on time at several window sizes and after a resize, that
+all eight `DIR` layouts land where they should, and that the Copy button hides
+until you reach the bottom edge (by mouse, or by tap on a phone).
