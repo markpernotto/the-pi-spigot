@@ -18,16 +18,23 @@ function setConst(html, re, line) {
   return html.replace(re, line);
 }
 
-async function open(page, { fillMinutes, dir, fontPx } = {}) {
+async function open(page, { fillMinutes, dir, fontPx, query = '' } = {}) {
   let html = HTML;
   if (fillMinutes !== undefined) html = setConst(html, /^let FILL_MINUTES = [^;]*;/m, `let FILL_MINUTES = ${fillMinutes};`);
   if (dir) html = setConst(html, /^const DIR=\{[^}]*\};/m, `const DIR=${JSON.stringify(dir)};`);
   if (fontPx) html = setConst(html, /^const FONT_PX = [^;]*;/m, `const FONT_PX = ${fontPx};`);
-  await page.route(URL, (route) => route.fulfill({ contentType: 'text/html', body: html }));
-  await page.goto(URL);
+  await page.route((u) => u.hostname === 'pi.test', (route) => route.fulfill({ contentType: 'text/html', body: html }));
+  await page.goto(URL + query);
 }
 
 const digits = (page) => page.evaluate('fracCount');
+
+// open the controls as a person would, then skip the page's short "just arrived" guard
+// (that guard has its own phone test below)
+async function reveal(page) {
+  await page.locator('.dock').hover();
+  await page.evaluate('arrived = -1e9');
+}
 
 test.describe('digits', () => {
   test('are exactly π, and Copy copies all of them', async ({ page, context }) => {
@@ -37,7 +44,7 @@ test.describe('digits', () => {
     await page.clock.fastForward(499_000);           // 499 seconds → 499 digits after "3."
     await expect(page.locator('#n')).toHaveText('499 digits');
 
-    await page.locator('.dock').hover();
+    await reveal(page);
     await page.locator('#copy').click();
     const copied = await page.evaluate(() => navigator.clipboard.readText());
     expect(copied).toBe('3.' + PI.slice(1));
@@ -140,26 +147,86 @@ test.describe('direction (DIR)', () => {
       }
 });
 
-test.describe('Copy button', () => {
-  test('stays hidden until the mouse reaches the bottom edge', async ({ page }) => {
+const pressed = (page, sel) => expect(page.locator(sel)).toHaveAttribute('aria-pressed', 'true');
+
+test.describe('settings', () => {
+  test('can come from the URL', async ({ page }) => {
+    await open(page, { query: '?flow=col&from=br&minutes=10' });
+    expect(await page.evaluate('({...DIR, FILL_MINUTES})'))
+      .toEqual({ major: 'col', fromRight: true, fromBottom: true, FILL_MINUTES: 10 });
+    await pressed(page, '[data-flow=col]');
+    await pressed(page, '[data-from=br]');
+    await expect(page.locator('[data-min][aria-pressed=true]')).toHaveCount(0); // 10m isn't a preset; that's fine
+    expect(Math.abs((await page.evaluate('cap')) - 602) / 602).toBeLessThan(0.05);
+  });
+
+  test('ignores nonsense in the URL', async ({ page }) => {
+    await open(page, { query: '?flow=sideways&from=middle&minutes=banana' });
+    expect(await page.evaluate('({...DIR, FILL_MINUTES})'))
+      .toEqual({ major: 'row', fromRight: false, fromBottom: false, FILL_MINUTES: null });
+  });
+
+  test('change from the controls, and the URL follows', async ({ page }) => {
     await open(page);
-    const copy = page.locator('#copy');
-    await expect(copy).toHaveCSS('opacity', '0');
+    await reveal(page);
+    await page.locator('[data-from=br]').click();
+    await page.locator('[data-flow=col]').click();
+    expect(await page.evaluate('({...DIR})')).toEqual({ major: 'col', fromRight: true, fromBottom: true });
+    await pressed(page, '[data-from=br]');
+    await pressed(page, '[data-flow=col]');
+    expect(new globalThis.URL(page.url()).search).toBe('?flow=col&from=br');
+
+    await page.locator('[data-from=tl]').click();
+    await page.locator('[data-flow=row]').click();
+    expect(page.url()).toBe(URL);                    // back to the defaults → a clean link
+  });
+
+  test('picking a timer starts it now', async ({ page }) => {
+    await page.clock.install();
+    await open(page);
+    await page.clock.fastForward(30_000);
+    expect(await digits(page)).toBe(30);
+    await reveal(page);
+    await page.locator('[data-min="1"]').click();
+    expect(await digits(page)).toBe(0);              // π starts over…
+    expect(Math.abs((await page.evaluate('cap')) - 62) / 62).toBeLessThan(0.1); // …sized to fill in 1 min
+    expect(new globalThis.URL(page.url()).search).toBe('?minutes=1');
+    await page.locator('[data-min=""]').click();
+    expect(await page.evaluate('FILL_MINUTES')).toBe(null);
+    expect(page.url()).toBe(URL);
+  });
+});
+
+test.describe('controls', () => {
+  test('stay hidden until the mouse reaches the bottom edge', async ({ page }) => {
+    await open(page);
+    const controls = page.locator('.controls');
+    await expect(controls).toHaveCSS('opacity', '0');
     await page.mouse.move(640, 300);
-    await expect(copy).toHaveCSS('opacity', '0');
+    await expect(controls).toHaveCSS('opacity', '0');
     await page.locator('.dock').hover();
-    await expect(copy).toHaveCSS('opacity', '1');
+    await expect(controls).toHaveCSS('opacity', '1');
   });
 
   test.describe('on a phone', () => {
     const { defaultBrowserType, ...pixel } = devices['Pixel 7'];
     test.use(pixel);
 
-    test('can be reached by tapping the bottom edge', async ({ page, context }) => {
+    test('reveal on the first tap at the bottom edge, without pressing anything', async ({ page, context }) => {
       await context.grantPermissions(['clipboard-read', 'clipboard-write']);
       await open(page);
+      const before = await page.evaluate('({...DIR, FILL_MINUTES})');
+      for (const b of await page.locator('.controls button').all()) {
+        await page.mouse.move(0, 0);                 // fresh arrival each time
+        const box = await b.boundingBox();
+        await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+        expect(await page.evaluate('({...DIR, FILL_MINUTES})')).toEqual(before);
+        await page.locator('canvas').tap({ position: { x: 50, y: 50 } }); // tap away to hide
+        await page.waitForTimeout(400);
+      }
       await page.locator('.dock').tap();
-      await expect(page.locator('#copy')).toHaveCSS('opacity', '1');
+      await expect(page.locator('.controls')).toHaveCSS('opacity', '1');
+      await page.waitForTimeout(400);
       await page.locator('#copy').tap();
       await expect(page.locator('#toast')).toHaveText(/^Copied/);
     });

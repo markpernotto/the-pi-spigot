@@ -18,20 +18,36 @@
 
   canvas{display:block;position:fixed;inset:0}
 
-  /* hover zone along the bottom edge; reveals the only control */
+  /* hover zone along the bottom edge; reveals the controls */
   .dock{
-    position:fixed;left:0;right:0;bottom:0;height:5rem;z-index:3;
+    position:fixed;left:0;right:0;bottom:0;min-height:5rem;z-index:3;
     display:flex;align-items:flex-end;justify-content:center;padding-bottom:1.4rem;
   }
+  .controls{
+    display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:.9rem 1.6rem;padding:0 1rem;
+    opacity:0;transition:opacity .35s ease;pointer-events:none;
+  }
+  .dock:hover .controls, .controls:focus-within{opacity:1;pointer-events:auto}
 
-  /* the only control — count lives inside it */
+  .group{display:flex;align-items:center;gap:.25rem}
+  .label{font-size:.6rem;letter-spacing:.18em;text-transform:uppercase;color:var(--dim);margin-right:.4rem}
+  .opt, .corner{
+    font:inherit;font-size:.62rem;letter-spacing:.14em;text-transform:uppercase;cursor:pointer;
+    color:var(--ink);background:rgba(11,18,31,.9);border:1px solid #1B2740;border-radius:2px;
+  }
+  .opt{padding:.4rem .6rem}
+  .corners{display:grid;grid-template-columns:repeat(2,.9rem);gap:3px}
+  .corner{width:.9rem;height:.9rem;padding:0}
+  .opt:hover, .corner:hover{border-color:var(--dim)}
+  .opt[aria-pressed=true], .corner[aria-pressed=true]{background:var(--hot);border-color:var(--hot);color:#0E1726}
+  .opt:focus-visible, .corner:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+
+  /* count lives inside it */
   .copy{
     font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-size:.68rem;letter-spacing:.16em;
     text-transform:uppercase;border:none;border-radius:2px;cursor:pointer;
     padding:.55rem 1.1rem;color:#0E1726;background:var(--hot);
-    opacity:0;transition:opacity .35s ease;pointer-events:none;
   }
-  .dock:hover .copy, .copy:focus-visible{opacity:1;pointer-events:auto}
   .copy:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}
   .copy .n{font-variant-numeric:tabular-nums;opacity:.7}
   .copy .n::before{content:'·';margin:0 .55em;opacity:.6}
@@ -48,7 +64,31 @@
 <body>
   <canvas id="c"></canvas>
   <div class="dock">
-    <button class="copy" id="copy">Copy<span class="n" id="n">0 digits</span></button>
+    <div class="controls">
+      <div class="group" role="group" aria-label="Start corner">
+        <span class="label">Start</span>
+        <div class="corners">
+          <button class="corner" data-from="tl" aria-label="Top left"     title="Start top left"></button>
+          <button class="corner" data-from="tr" aria-label="Top right"    title="Start top right"></button>
+          <button class="corner" data-from="bl" aria-label="Bottom left"  title="Start bottom left"></button>
+          <button class="corner" data-from="br" aria-label="Bottom right" title="Start bottom right"></button>
+        </div>
+      </div>
+      <div class="group" role="group" aria-label="Flow">
+        <span class="label">Flow</span>
+        <button class="opt" data-flow="row" title="Fill in rows">Rows</button>
+        <button class="opt" data-flow="col" title="Fill in columns">Cols</button>
+      </div>
+      <div class="group" role="group" aria-label="Timer">
+        <span class="label">Timer</span>
+        <button class="opt" data-min=""   title="No timer">Off</button>
+        <button class="opt" data-min="1"  title="Fill the screen in 1 minute, starting now">1m</button>
+        <button class="opt" data-min="5"  title="Fill the screen in 5 minutes, starting now">5m</button>
+        <button class="opt" data-min="15" title="Fill the screen in 15 minutes, starting now">15m</button>
+        <button class="opt" data-min="60" title="Fill the screen in 1 hour, starting now">1h</button>
+      </div>
+      <button class="copy" id="copy">Copy<span class="n" id="n">0 digits</span></button>
+    </div>
   </div>
   <div class="toast" id="toast"></div>
 
@@ -102,7 +142,7 @@ let FILL_MINUTES = null;
 // FILL_MINUTES = 60;     // e.g. 60 -> the page is full one hour after it loads
 const FONT_PX = 8;      // fixed digit size; used only when FILL_MINUTES is null
 
-const gen=piDigits(); gen.next();        // consume the integer "3"
+let gen=piDigits(); gen.next();          // consume the integer "3"
 let all='', fracCount=0;                 // fractional digits only
 let reduce=matchMedia('(prefers-reduced-motion:reduce)').matches;
 
@@ -208,6 +248,56 @@ async function copyAll(){
   }catch(e){ showToast('Open the file directly to copy'); }
 }
 copyB.onclick=copyAll;
+
+// ---- settings: the constants above are the defaults ----
+// The URL can override them (?flow=col&from=br&minutes=10), and so can the controls at the
+// bottom edge. The URL always reflects what's on screen, so any setup can be shared as a link.
+const cornerOf=()=>(DIR.fromBottom?'b':'t')+(DIR.fromRight?'r':'l');
+const setCorner=c=>{ DIR.fromBottom=c[0]==='b'; DIR.fromRight=c[1]==='r'; };
+const DEFAULTS={flow:DIR.major, from:cornerOf(), minutes:FILL_MINUTES};
+
+const q=new URLSearchParams(location.search);
+if(/^(row|col)$/.test(q.get('flow'))) DIR.major=q.get('flow');
+if(/^[tb][lr]$/.test(q.get('from'))) setCorner(q.get('from'));
+if(q.has('minutes')){ const m=+q.get('minutes'); FILL_MINUTES = m>0 ? m : null; }
+
+function syncURL(){
+  const p=new URLSearchParams();
+  if(DIR.major!==DEFAULTS.flow) p.set('flow',DIR.major);
+  if(cornerOf()!==DEFAULTS.from) p.set('from',cornerOf());
+  if(FILL_MINUTES!==DEFAULTS.minutes) p.set('minutes',FILL_MINUTES ?? 'off');
+  const s=p.toString();
+  try{ history.replaceState(null,'',location.pathname+(s?'?'+s:'')); }catch(e){}  // some file:// setups refuse
+}
+const controls=document.querySelector('.controls');
+function syncControls(){
+  for(const b of controls.querySelectorAll('[data-from]')) b.setAttribute('aria-pressed', b.dataset.from===cornerOf());
+  for(const b of controls.querySelectorAll('[data-flow]')) b.setAttribute('aria-pressed', b.dataset.flow===DIR.major);
+  for(const b of controls.querySelectorAll('[data-min]'))  b.setAttribute('aria-pressed', (+b.dataset.min||null)===FILL_MINUTES);
+}
+// a timer starts when you pick it: π starts over, so the screen fills in exactly that long from now
+function restart(){
+  gen=piDigits(); gen.next(); all=''; fracCount=0; owed=0; acc=0;
+  nEl.textContent='0 digits';
+}
+// On a phone the tap that reveals the controls would also press whatever is under the
+// finger, so ignore clicks for a moment after a pointer arrives while they're hidden.
+let arrived=0;
+document.querySelector('.dock').addEventListener('pointerenter',()=>{
+  if(+getComputedStyle(controls).opacity<.5) arrived=performance.now();
+});
+controls.addEventListener('click',e=>{
+  if(performance.now()-arrived<350){ e.stopPropagation(); e.preventDefault(); }
+},true);
+controls.addEventListener('click',e=>{
+  const d=e.target.closest('button')?.dataset; if(!d) return;
+  if(d.from) setCorner(d.from);
+  else if(d.flow) DIR.major=d.flow;
+  else if('min' in d){ FILL_MINUTES=+d.min||null; if(FILL_MINUTES) restart(); layout(); }
+  else return;                                    // the Copy button handles itself
+  syncControls(); syncURL(); draw(performance.now());
+});
+syncControls();
 
 matchMedia('(prefers-reduced-motion:reduce)').addEventListener('change',e=>reduce=e.matches);
 window.addEventListener('resize',layout);

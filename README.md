@@ -10,14 +10,27 @@ See it live at **https://markpernotto.github.io/the-pi-spigot/**, or open [`inde
 
 - **Watch.** Digits stream in at one per second. The count of digits so far is
   also, conveniently, the number of seconds the page has been running.
-- **Copy.** Move your mouse to the **bottom of the screen** and a Copy button
-  fades in — it also shows the running digit count. Click it to copy everything
-  generated so far, starting with `3.`, to your clipboard.
-- **Tell time (optional).** Set `FILL_MINUTES` (see *Tweak it*) and it becomes a
-  clock: the digits are sized so the screen fills up in exactly that long. Glance
-  at it and the *fill level* tells you roughly how far through the timer you are;
-  when it's full, time's up and the digits keep flowing past. Resizing the window
-  is safe — the digits re-size to keep the clock accurate.
+- **Reveal the controls.** Move your mouse to the **bottom of the screen** (or
+  tap there on a phone) and a few controls fade in. Otherwise the screen is just
+  digits.
+- **Copy.** The Copy button shows the running digit count. Click it to copy
+  everything generated so far, starting with `3.`, to your clipboard.
+- **Change direction.** *Start* picks the corner the digits begin from, and
+  *Flow* fills the screen in rows or in columns (like rain). Together they give
+  eight layouts.
+- **Tell time.** Pick a *Timer* and it becomes a clock. π starts over and the
+  digits are sized so the screen fills up in exactly that long. Glance at it and
+  the *fill level* tells you roughly how far through the timer you are; when it's
+  full, time's up and the digits keep flowing past. Resizing the window is safe —
+  the digits re-size to keep the clock accurate.
+- **Share a setup.** The page address follows the controls, so whatever you're
+  looking at is a link you can send. You can also write one by hand:
+  - [`?flow=col`](https://markpernotto.github.io/the-pi-spigot/?flow=col) — vertical columns, like rain
+  - [`?from=br&flow=col`](https://markpernotto.github.io/the-pi-spigot/?from=br&flow=col) — rising from the bottom-right
+  - [`?minutes=25`](https://markpernotto.github.io/the-pi-spigot/?minutes=25) — a 25-minute timer (any number works, not just the buttons)
+
+  `from` is `tl`, `tr`, `bl` or `br`; `flow` is `row` or `col`; `minutes` is
+  any number, or `off`.
 
 ## How it works
 
@@ -43,7 +56,8 @@ See it live at **https://markpernotto.github.io/the-pi-spigot/**, or open [`inde
 
 ## Tweak it
 
-Everything is in the one HTML file. The knobs worth knowing:
+Everything is in the one HTML file. The knobs worth knowing (`FILL_MINUTES` and
+`DIR` are the defaults — the controls and the link can override them):
 
 - **Clock** — `FILL_MINUTES` auto-sizes the digits so the screen fills up in
   exactly that long (at one digit/second). Longer timer = smaller, denser digits,
@@ -78,5 +92,7 @@ npm test
 They check that the digits are exactly π (and that Copy copies them), that one
 arrives per second, that a sleeping tab catches up without freezing, that the
 clock fills the screen on time at several window sizes and after a resize, that
-all eight `DIR` layouts land where they should, and that the Copy button hides
-until you reach the bottom edge (by mouse, or by tap on a phone).
+all eight `DIR` layouts land where they should, that settings work from the link
+and from the controls (and the link follows), and that the controls hide until
+you reach the bottom edge — on a phone, the tap that reveals them doesn't also
+press one.
